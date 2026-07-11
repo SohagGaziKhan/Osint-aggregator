@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OSINT Aggregator — Passive Recon Tool</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: #0f172a; color: #e2e8f0; min-height: 100vh; padding: 40px 20px; }
+  .container { max-width: 860px; margin: 0 auto; }
+  h1 { font-size: 26px; color: #f8fafc; margin-bottom: 4px; }
+  p.subtitle { color: #94a3b8; margin-bottom: 20px; }
+  .notice { background: rgba(234,179,8,0.1); border-left: 4px solid #eab308; padding: 14px 16px; border-radius: 6px; color: #fde68a; font-size: 13.5px; margin-bottom: 24px; line-height: 1.5; }
+  .search-box { display: flex; gap: 10px; margin-bottom: 26px; }
+  input[type="text"] { flex: 1; padding: 14px 16px; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; font-size: 15px; }
+  input:focus { outline: 2px solid #6366f1; }
+  button { padding: 14px 22px; border-radius: 8px; border: none; background: #6366f1; color: white; font-weight: 600; cursor: pointer; }
+  button:hover { background: #4f46e5; }
+  button:disabled { background: #475569; cursor: not-allowed; }
+  .loading { display: none; text-align: center; color: #94a3b8; padding: 20px; }
+  .error { display: none; background: rgba(239,68,68,0.1); color: #ef4444; padding: 14px; border-radius: 8px; margin-bottom: 20px; }
+  .section { display: none; background: #1e293b; border-radius: 10px; padding: 20px; margin-bottom: 16px; }
+  .section h2 { font-size: 16px; color: #f8fafc; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+  .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 12px; font-size: 14px; margin-bottom: 6px; }
+  .kv .k { color: #94a3b8; }
+  .kv .v { color: #e2e8f0; word-break: break-all; }
+  .tag { display: inline-block; background: rgba(99,102,241,0.15); color: #a5b4fc; padding: 3px 10px; border-radius: 20px; font-size: 12px; margin: 2px 4px 2px 0; }
+  ul.plain { list-style: none; font-size: 13.5px; }
+  ul.plain li { padding: 4px 0; border-bottom: 1px solid #334155; color: #cbd5e1; word-break: break-all; }
+  a { color: #818cf8; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .dork-list { display: grid; gap: 8px; }
+  .dork-item { display: flex; justify-content: space-between; align-items: center; background: #0f172a; padding: 10px 14px; border-radius: 6px; font-size: 13.5px; }
+  footer { text-align: center; margin-top: 30px; color: #475569; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🔍 OSINT Aggregator</h1>
+  <p class="subtitle">Passive domain reconnaissance — one report, public sources only.</p>
+
+  <div class="notice">
+    ⚠️ <strong>Passive recon only.</strong> This tool queries WHOIS, DNS, Certificate Transparency logs, and the target's own publicly served website (robots.txt, sitemap.xml, homepage). It sends no exploit or scanning traffic. Only use this against domains you own or are explicitly authorized to test.
+  </div>
+
+  <div class="search-box">
+    <input type="text" id="domainInput" placeholder="example.com" />
+    <button id="scanBtn">Run Recon</button>
+  </div>
+
+  <div class="loading" id="loading">Gathering public data, please wait...</div>
+  <div class="error" id="error"></div>
+
+  <div class="section" id="whoisSection">
+    <h2>🌐 WHOIS</h2>
+    <div id="whoisContent"></div>
+  </div>
+
+  <div class="section" id="dnsSection">
+    <h2>📡 DNS Records</h2>
+    <div id="dnsContent"></div>
+  </div>
+
+  <div class="section" id="subSection">
+    <h2>🧩 Subdomains</h2>
+    <div id="subContent"></div>
+  </div>
+
+  <div class="section" id="siteSection">
+    <h2>🏢 Website Intelligence</h2>
+    <div id="siteContent"></div>
+  </div>
+
+  <div class="section" id="robotsSection">
+    <h2>🤖 robots.txt / sitemap.xml</h2>
+    <div id="robotsContent"></div>
+  </div>
+
+  <div class="section" id="dorkSection">
+    <h2>🔗 Google Dork Queries</h2>
+    <div class="dork-list" id="dorkContent"></div>
+  </div>
+</div>
+
+<footer>Built by Sohag Gazi Khan (SGK) — OSINT Aggregator | Passive Recon Only</footer>
+
+<script>
+  const btn = document.getElementById('scanBtn');
+  const input = document.getElementById('domainInput');
+  const loading = document.getElementById('loading');
+  const errorBox = document.getElementById('error');
+
+  const sections = ['whois', 'dns', 'sub', 'site', 'robots', 'dork'];
+
+  function hideAll() {
+    sections.forEach(s => document.getElementById(s + 'Section').style.display = 'none');
+    errorBox.style.display = 'none';
+  }
+
+  function kv(label, value) {
+    return `<div class="kv"><div class="k">${label}</div><div class="v">${value || '—'}</div></div>`;
+  }
+
+  async function runRecon() {
+    const domain = input.value.trim();
+    if (!domain) return;
+
+    hideAll();
+    loading.style.display = 'block';
+    btn.disabled = true;
+
+    try {
+      const res = await fetch('/api/recon', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domain })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Something went wrong');
+
+      // WHOIS
+      const w = data.whois;
+      document.getElementById('whoisContent').innerHTML =
+        kv('Registrar', w.registrar) +
+        kv('Created', w.creationDate) +
+        kv('Expires', w.expiryDate) +
+        kv('Name Servers', (w.nameServers || []).join(', ')) +
+        kv('Status', (w.status || []).join(', '));
+      document.getElementById('whoisSection').style.display = 'block';
+
+      // DNS
+      let dnsHtml = '';
+      for (const [type, records] of Object.entries(data.dns)) {
+        if (records) {
+          dnsHtml += kv(type, Array.isArray(records) ? records.map(r => typeof r === 'object' ? JSON.stringify(r) : r).join('<br>') : JSON.stringify(records));
+        }
+      }
+      document.getElementById('dnsContent').innerHTML = dnsHtml || 'No records found.';
+      document.getElementById('dnsSection').style.display = 'block';
+
+      // Subdomains
+      const subs = data.subdomains || [];
+      document.getElementById('subContent').innerHTML = subs.length
+        ? `<ul class="plain">${subs.map(s => `<li>${s}</li>`).join('')}</ul>`
+        : 'No subdomains found via Certificate Transparency logs.';
+      document.getElementById('subSection').style.display = 'block';
+
+      // Website
+      const site = data.website;
+      let siteHtml = kv('Title', site.title) + kv('Meta Description', site.metaDescription);
+      siteHtml += `<div class="kv"><div class="k">Social Links</div><div class="v">`;
+      const socialEntries = Object.entries(site.socialLinks || {});
+      siteHtml += socialEntries.length
+        ? socialEntries.map(([p, url]) => `<a href="https://${url.replace(/^https?:\/\//,'')}" target="_blank">${p}</a>`).join('<br>')
+        : '—';
+      siteHtml += `</div></div>`;
+      siteHtml += `<div class="kv"><div class="k">Public Emails</div><div class="v">${(site.emails || []).join(', ') || '—'}</div></div>`;
+      siteHtml += `<div class="kv"><div class="k">Tech Stack</div><div class="v">${(site.techStack || []).map(t => `<span class="tag">${t}</span>`).join('') || '—'}</div></div>`;
+      if (site.error) siteHtml += `<div class="kv"><div class="k">Note</div><div class="v">Could not fetch homepage: ${site.error}</div></div>`;
+      document.getElementById('siteContent').innerHTML = siteHtml;
+      document.getElementById('siteSection').style.display = 'block';
+
+      // Robots/Sitemap
+      let robotsHtml = '<strong>robots.txt</strong>: ' + (data.robotsTxt.found ? `${data.robotsTxt.lines.length} lines found` : 'not found');
+      if (data.robotsTxt.found) {
+        robotsHtml += `<ul class="plain">${data.robotsTxt.lines.slice(0, 15).map(l => `<li>${l}</li>`).join('')}</ul>`;
+      }
+      robotsHtml += '<br><strong>sitemap.xml</strong>: ' + (data.sitemap.found ? `${data.sitemap.urls.length} URLs found` : 'not found');
+      if (data.sitemap.found) {
+        robotsHtml += `<ul class="plain">${data.sitemap.urls.slice(0, 15).map(u => `<li>${u}</li>`).join('')}</ul>`;
+      }
+      document.getElementById('robotsContent').innerHTML = robotsHtml;
+      document.getElementById('robotsSection').style.display = 'block';
+
+      // Google Dorks
+      document.getElementById('dorkContent').innerHTML = data.googleDorks.map(d =>
+        `<div class="dork-item"><span>${d.label}</span><a href="${d.url}" target="_blank">Open →</a></div>`
+      ).join('');
+      document.getElementById('dorkSection').style.display = 'block';
+
+    } catch (err) {
+      errorBox.textContent = err.message;
+      errorBox.style.display = 'block';
+    } finally {
+      loading.style.display = 'none';
+      btn.disabled = false;
+    }
+  }
+
+  btn.addEventListener('click', runRecon);
+  input.addEventListener('keypress', e => { if (e.key === 'Enter') runRecon(); });
+</script>
+</body>
+</html>

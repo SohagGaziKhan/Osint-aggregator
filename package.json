@@ -1,0 +1,29 @@
+{
+  "name": "osint-aggregator",
+  "version": "1.0.0",
+  "description": "A passive OSINT aggregator — collects publicly available domain, DNS, subdomain, social media, sitemap, and Google Dork data for a target domain into one report. Passive reconnaissance only, no active scanning.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js"
+  },
+  "keywords": [
+    "osint",
+    "passive-recon",
+    "reconnaissance",
+    "security",
+    "google-dorking"
+  ],
+  "author": "Sohag Gazi Khan",
+  "license": "MIT",
+  "dependencies": {
+    "axios": "^1.7.7",
+    "cheerio": "^1.0.0",
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "whois": "^2.14.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.4"
+  }
+}
